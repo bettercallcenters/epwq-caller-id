@@ -4372,12 +4372,19 @@ function citasPinta(lista, vacio){
       // Cancelar y reagendar aqui mismo. El cliente llama para cancelar y hasta ahora
       // esa llamada terminaba en un mensaje suelto en el grupo que alguien tenia que
       // reteclear en el CRM — y mientras, el vendedor iba manejando a Las Cruces.
-      + (cancelada ? '' :
-          '<div style="display:flex;gap:6px;margin-top:7px">'
-        + '<button class="btn ghost sm" data-cita-reag="' + a.id + '" style="flex:1">🔄 Reagendar</button>'
-        + '<button class="btn ghost sm" data-cita-canc="' + a.id + '" style="flex:1;color:#dc2626;border-color:#fecaca">❌ Cancelar</button>'
-        + '</div>'
-        + '<div id="citasForm-' + a.id + '" style="display:none;margin-top:7px;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--soft)"></div>')
+      //
+      // CANCELADA NO ES FINAL. Antes, una cita cancelada no traia NINGUN boton: la tarjeta
+      // decia CANCELADA y ahi se acababa. Pero el cliente que llama cancelado muchas veces
+      // sigue interesado y vuelve a quedar en esa misma llamada, y el agente tenia que
+      // abrir el CRM aparte con el cliente esperando en la linea. El aviso de CANCELADA se
+      // queda —hay que saber que lo estuvo— y se le agrega la salida.
+      + '<div style="display:flex;gap:6px;margin-top:7px">'
+      + (cancelada
+          ? '<button class="btn primary sm" data-cita-reag="' + a.id + '" data-revivir="1" style="flex:1">🔄 Volver a agendar</button>'
+          : '<button class="btn ghost sm" data-cita-reag="' + a.id + '" style="flex:1">🔄 Reagendar</button>'
+            + '<button class="btn ghost sm" data-cita-canc="' + a.id + '" style="flex:1;color:#dc2626;border-color:#fecaca">❌ Cancelar</button>')
+      + '</div>'
+      + '<div id="citasForm-' + a.id + '" style="display:none;margin-top:7px;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--soft)"></div>'
       + '</div>';
   }).join('');
 }
@@ -4470,27 +4477,34 @@ function citasFormCancelar(id){
       .catch(function(e){ b.disabled = false; b.textContent = 'Sí, cancelar'; citasAviso('No se pudo cancelar (' + e.message + ')', '#dc2626'); });
   };
 }
-function citasFormReagendar(id){
+function citasFormReagendar(id, revivir){
   var box = $('citasForm-' + id); if(!box) return;
   if(box.style.display === 'block'){ box.style.display = 'none'; return; }
   box.style.display = 'block';
   var horas = '';
   for(var h = 8; h <= 20; h += 1){ horas += '<option value="' + h12(h) + ':00 ' + mer(h) + '">' + h12(h) + ':00 ' + mer(h) + '</option>'; }
-  box.innerHTML = '<div style="font-size:12px;font-weight:700;margin-bottom:5px">Nuevo día y hora</div>'
+  box.innerHTML = '<div style="font-size:12px;font-weight:700;margin-bottom:5px">'
+    + (revivir ? 'Volver a agendar — nuevo día y hora' : 'Nuevo día y hora') + '</div>'
     + '<div style="display:flex;gap:6px"><input type="date" id="reagD-' + id + '" class="field" style="flex:1" value="' + ymdDenver(1) + '" />'
     + '<select id="reagH-' + id + '" class="field" style="flex:1">' + horas + '</select></div>'
     + '<div style="display:flex;gap:6px;margin-top:7px">'
-    + '<button class="btn primary sm" id="reagOk-' + id + '" style="flex:1">Mover la cita</button>'
+    + '<button class="btn primary sm" id="reagOk-' + id + '" style="flex:1">'
+    + (revivir ? 'Volver a agendar' : 'Mover la cita') + '</button>'
     + '<button class="btn ghost sm" id="reagNo-' + id + '" style="flex:1">Cancelar</button></div>';
   $('reagH-' + id).value = '10:00 AM';
   $('reagNo-' + id).onclick = function(){ box.style.display = 'none'; };
   $('reagOk-' + id).onclick = function(){
     var d = ($('reagD-' + id)||{}).value, t = ($('reagH-' + id)||{}).value;
     if(!d){ citasAviso('Escoge el día.', '#dc2626'); return; }
-    var b = $('reagOk-' + id); b.disabled = true; b.textContent = 'Moviendo…';
+    var b = $('reagOk-' + id); b.disabled = true; b.textContent = revivir ? 'Agendando…' : 'Moviendo…';
+    // El servidor le quita el 'cancelled' al reagendar (ver reagendarPatch.js), asi que la
+    // cita vuelve a contar en la carga y el vendedor la vuelve a ver.
     citasPost(id, 'reagendar', { date: d, time: t })
-      .then(function(){ citasRefrescar(); citasAviso('🔄 Cita movida · avisado en EL PASO CALL CENTER'); })
-      .catch(function(e){ b.disabled = false; b.textContent = 'Mover la cita'; citasAviso('No se pudo mover (' + e.message + ')', '#dc2626'); });
+      .then(function(){ citasRefrescar(); citasAviso(revivir
+        ? '✅ Cita revivida y agendada · avisado en EL PASO CALL CENTER'
+        : '🔄 Cita movida · avisado en EL PASO CALL CENTER'); })
+      .catch(function(e){ b.disabled = false; b.textContent = revivir ? 'Volver a agendar' : 'Mover la cita';
+        citasAviso('No se pudo ' + (revivir ? 'agendar' : 'mover') + ' (' + e.message + ')', '#dc2626'); });
   };
 }
 // Un solo escucha para toda la lista: los renglones se vuelven a pintar en cada busqueda,
@@ -4501,7 +4515,7 @@ function citasFormReagendar(id){
     var b = ev.target.closest && ev.target.closest('[data-cita-canc],[data-cita-reag]');
     if(!b) return;
     if(b.hasAttribute('data-cita-canc')) citasFormCancelar(b.getAttribute('data-cita-canc'));
-    else citasFormReagendar(b.getAttribute('data-cita-reag'));
+    else citasFormReagendar(b.getAttribute('data-cita-reag'), b.hasAttribute('data-revivir'));
   });
 })();
 
