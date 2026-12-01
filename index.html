@@ -159,6 +159,10 @@
   .mapWide{grid-column:1/-1}   /* la foto de enfrente va a todo lo ancho, debajo de los 2 mapas */
   #houseMapZone{height:520px}   /* el mapa de zona un poco más alto para ver las calles principales */
   .mapTitle{font-size:13px;font-weight:700;color:var(--muted);margin:0 0 6px}
+  /* Solo se enseña donde aplica: en pantalla tactil el mapa se mueve con dos dedos para que
+     uno solo pueda desplazar la pagina. Con raton no cambia nada, asi que no se dice nada. */
+  .dosDedos{display:none;font-weight:500;text-transform:none}
+  @media (hover:none) and (pointer:coarse){ .dosDedos{display:inline} }
   .leaflet-container{border-radius:12px;font:inherit}
   .pin{filter:drop-shadow(0 2px 2px rgba(0,0,0,.4))}
 
@@ -175,6 +179,12 @@
     .field{margin-bottom:10px}
     .mapsGrid{grid-template-columns:1fr}
     .mapBox{height:220px}
+    /* Por ID, porque #houseMapZone se fija por ID mas arriba y un selector de clase NO le
+       gana. Sin esto el mapa de zona medía 520px en el telefono —casi la pantalla entera— y
+       no quedaba pagina por donde agarrar para pasarlo de largo: el dedo caia siempre
+       dentro del mapa, el mapa se quedaba con el gesto, y la unica salida era cerrar la
+       pagina y volver a abrirla, perdiendo lo que el agente ya habia capturado. */
+    #houseMapZone{height:240px}
     #trHUD{height:190px}
     /* inputs a 16px evita que el iPhone haga zoom al enfocar */
     input[type=text],textarea,select.sel,input[type=date]{font-size:16px}
@@ -351,11 +361,11 @@
         <div id="zoneStreets" style="font-size:13px;margin:0 0 6px;line-height:1.5"></div>
         <div class="mapsGrid">
           <div>
-            <div class="mapTitle">🛰️ Roof (solar panels?)</div>
+            <div class="mapTitle">🛰️ Roof (solar panels?) <span class="dosDedos">— dos dedos</span></div>
             <div id="houseMapSat" class="mapBox"></div>
           </div>
           <div>
-            <div class="mapTitle">🗺️ Main streets</div>
+            <div class="mapTitle">🗺️ Main streets <span class="dosDedos">— mueve el mapa con DOS dedos</span></div>
             <div id="houseMapZone" class="mapBox"></div>
           </div>
           <div class="mapWide">
@@ -2680,14 +2690,18 @@ function showGoogleMaps(){
   var pos = {lat:lastLat,lng:lastLng};
   if(!gmapSat){
     gmapSat = new google.maps.Map(document.getElementById('houseMapSat'), {
-      center:pos, zoom:20, mapTypeId:'satellite', streetViewControl:false, mapTypeControl:false, fullscreenControl:true, tilt:0
+      center:pos, zoom:20, mapTypeId:'satellite', streetViewControl:false, mapTypeControl:false, fullscreenControl:true, tilt:0,
+      // Un dedo desplaza LA PAGINA, dos mueven el mapa. Sin esto el mapa se queda con todos
+      // los gestos y el agente no puede pasar de largo con el cliente en la linea.
+      gestureHandling:'cooperative'
     });
     gmSat = new google.maps.Marker({map:gmapSat, position:pos});
   } else { gmapSat.setCenter(pos); gmSat.setPosition(pos); }
   if(!gmapZone){
     gmapZone = new google.maps.Map(document.getElementById('houseMapZone'), {
       center:pos, zoom:14, mapTypeId:'roadmap', styles:ZONE_STYLES,
-      streetViewControl:false, mapTypeControl:false, fullscreenControl:true
+      streetViewControl:false, mapTypeControl:false, fullscreenControl:true,
+      gestureHandling:'cooperative'
     });
     gmZone = new google.maps.Marker({map:gmapZone, position:pos});
   } else { gmapZone.setCenter(pos); gmZone.setPosition(pos); }
@@ -2757,6 +2771,25 @@ function addMainStreetLabels(lat, lng){
 
 /* ---- Leaflet (free fallback) ---- */
 var lmapSat=null, lmSat=null, lmapZone=null, lmZone=null;
+/* LO MISMO QUE 'cooperative' DE GOOGLE, PERO PARA LEAFLET, que no lo trae.
+   Un dedo = se desplaza la pagina. Dos dedos = se mueve el mapa.
+   El 2026-12-01 Hector se quedo atorado en el mapa de zona en plena llamada: cada intento
+   de pasar de largo lo movia, acabo viendo Chihuahua, y para salir tuvo que cerrar la
+   pagina y volver a abrirla —perdiendo lo que ya habia capturado del cliente—. */
+function dosDedosParaMover(map){
+  if(!map || !map.dragging) return;
+  var tactil = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+  if(!tactil) return;                       // con raton no estorba: ahi si se arrastra normal
+  map.dragging.disable();
+  var c = map.getContainer();
+  c.addEventListener('touchstart', function(e){
+    if(e.touches && e.touches.length > 1) map.dragging.enable();
+  }, {passive:true});
+  c.addEventListener('touchend', function(e){
+    if(!e.touches || e.touches.length < 2) map.dragging.disable();
+  }, {passive:true});
+}
+
 function pinIcon(){ return L.divIcon({html:'📍',className:'pin',iconSize:[28,28],iconAnchor:[14,26]}); }
 function showLeafletMaps(){
   if(typeof L==='undefined') return;
@@ -2766,12 +2799,14 @@ function showLeafletMaps(){
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:21, maxNativeZoom:19, attribution:'© Esri'}).addTo(lmapSat);
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {maxZoom:21, maxNativeZoom:19}).addTo(lmapSat);
     lmSat = L.marker(pos,{icon:pinIcon()}).addTo(lmapSat);
+    dosDedosParaMover(lmapSat);
   } else lmSat.setLatLng(pos);
   lmapSat.setView(pos, 19);
   if(!lmapZone){
     lmapZone = L.map('houseMapZone', {zoomControl:true});
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(lmapZone);
     lmZone = L.marker(pos,{icon:pinIcon()}).addTo(lmapZone);
+    dosDedosParaMover(lmapZone);
   } else lmZone.setLatLng(pos);
   lmapZone.setView(pos, 14);
   setTimeout(function(){ try{ lmapSat.invalidateSize(); lmapZone.invalidateSize(); }catch(e){} }, 80);
