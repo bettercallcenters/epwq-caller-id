@@ -2326,10 +2326,20 @@ function crmMensajeFallo(crm){
 function refreshCrmWarn(){
   var w = $('crmWarn'); if(!w) return;
   var sinClave = !crmToken();
-  w.style.display = sinClave ? 'flex' : 'none';
-  if (!sinClave) return;
+  /* Una clave que el servidor RECHAZA es tan inservible como no tener ninguna: las citas
+     tampoco se guardan. El cuadro solo miraba si había "algo" guardado, así que una clave
+     muerta lo ESCONDÍA — justo al revés de lo que hace falta. */
+  var claveMala = !sinClave && !!window.__crmClaveMala;
+  w.style.display = (sinClave || claveMala) ? 'flex' : 'none';
+  if (!sinClave && !claveMala) return;
 
   var t = $('crmWarnTitle'), p = $('crmWarnWhy');
+  if (claveMala){
+    if (t) t.textContent = '⛔ Tu clave ya no sirve — las citas NO se guardan';
+    if (p) p.innerHTML = 'El servidor la rechazó. No es tu teléfono ni el condado: hace falta '
+                       + 'un <b>link nuevo</b>. Pídelo y pégalo aquí con <b>Pegar mi link</b>.';
+    return;
+  }
   // Si por lo que sea no se puede preguntar, se asume app instalada: deja el texto de antes.
   var enApp = (typeof corriendoComoApp === 'function') ? corriendoComoApp() : true;
   var yaFue = (typeof seConectoAntes  === 'function') ? seConectoAntes()  : false;
@@ -2338,6 +2348,14 @@ function refreshCrmWarn(){
     if (t) t.textContent = '⛔ Esta es la copia del navegador — aquí las citas NO se guardan';
     if (p) p.innerHTML = 'Tu clave vive en la <b>app del ícono</b>, no aquí: en iPhone son dos cajones '
                        + 'distintos. Cierra esta pestaña y abre la app desde la pantalla de inicio.<br>'
+                       /* Hector, 2026-12-06: "era cómo guardaba el app de web, eso era".
+                          Si el ícono se guardó desde el menú del navegador en vez de con el
+                          botón de aquí, NACE SIN CLAVE — le pasó a Treasure y le pasó a él.
+                          Mandarlo al ícono sin decirle esto lo deja frente a otro cuadro rojo
+                          sin saber por qué. No hay que evitar esa forma de guardar: nada más
+                          hay que pegar el link UNA vez ya estando adentro del ícono. */
+                       + 'Si el ícono <b>también</b> te pide la clave, es que se guardó desde el menú del '
+                       + 'navegador y nació sin ella: pega tu link <b>ahí dentro</b> una vez y ya queda.<br>'
                        + 'Si no tienes el ícono, pega tu link aquí y luego toca <b>📲 Poner en pantalla de inicio</b>.';
     return;
   }
@@ -3393,6 +3411,13 @@ function seConectoAntes(){
 }
 
 function rcEstadoSinSoftphone(){
+  /* UNA CLAVE RECHAZADA NO ES "activo ✔".
+     Cuando el servidor rechaza la clave, la petición con Authorization falla y pollTeam se
+     va al respaldo rc-caller — que NO lleva clave y contesta ok. Entonces rcPresenciaViva
+     quedaba en true y este renglón decía "Identificador activo ✔" con la clave muerta: el
+     equipo se veía sano mientras sus citas no se guardaban. Es el mismo bug de siempre, un
+     mensaje tranquilizador tapando una falla real. Va ARRIBA del "activo" a propósito. */
+  if (window.__crmClaveMala && crmToken()) return '⛔ Tu clave fue rechazada — pide un link nuevo';
   if (rcPresenciaViva) return 'Identificador activo ✔ (no hace falta entrar)';
   // Decir QUE falta, no un "conectando…" eterno.
   //
@@ -3423,7 +3448,16 @@ function pollTeam(){
     var tok = crmToken();
     var directo = tok
       ? fetch(RC_PRESENCE_URL, { headers:{ Authorization:'Bearer ' + tok } })
-          .then(function(r){ if(!r.ok) throw new Error('presence ' + r.status); return r.json(); })
+          .then(function(r){
+            /* 401/403 = el servidor RECHAZÓ esta clave. Se anota aquí y no solo en
+               crmOrCounty: aquella corre nada más cuando alguien busca un dueño, y esto
+               corre cada 5 s. Así el equipo se entera de que su clave murió al abrir la
+               app, no a media llamada con el cliente. */
+            if (r.status === 401 || r.status === 403) window.__crmClaveMala = true;
+            if (!r.ok) throw new Error('presence ' + r.status);
+            window.__crmClaveMala = false;        // contestó → la clave sirve
+            return r.json();
+          })
           .then(function(agents){ return { ok:true, agents: Array.isArray(agents) ? agents : [] }; })
       : Promise.reject(new Error('sin clave'));
 
@@ -3432,7 +3466,7 @@ function pollTeam(){
         // Respaldo: la funcion intermedia. Si tambien falla, renderTeamRC pinta "no disponible".
         return fetch(RC_CALLER_URL).then(function(r){ return r.json(); });
       })
-      .then(function(d){ rcPresenciaViva = !!(d && d.ok); if(rcPresenciaViva) rcIntentos = 0; else rcIntentos++; rcPintarEstado(); renderTeamRC(d); rcCallerDetect(d); })
+      .then(function(d){ rcPresenciaViva = !!(d && d.ok); if(rcPresenciaViva) rcIntentos = 0; else rcIntentos++; rcPintarEstado(); if(typeof refreshCrmWarn==='function') refreshCrmWarn(); renderTeamRC(d); rcCallerDetect(d); })
       .catch(function(){});
   }catch(_){}
 }
