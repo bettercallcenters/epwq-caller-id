@@ -294,8 +294,8 @@
            al hacer scroll. Sin clave esta app NO guarda citas, asi que el aviso tiene que
            seguirte en la pantalla hasta que se resuelva. -->
       <div id="crmWarn" style="display:none;position:sticky;top:0;z-index:60;margin:0 0 10px;border:2px solid #dc2626;background:#fef2f2;border-radius:10px;padding:11px 13px;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:0 4px 14px rgba(0,0,0,.14)">
-        <b style="font-size:14px;color:#b91c1c;line-height:1.35">⛔ Este equipo no está conectado — las citas NO se guardan</b>
-        <div style="flex-basis:100%;font-size:12.5px;color:#7f1d1d;margin:-2px 0 2px">Toca <b>Pegar mi link</b> y pega el link que te mandó Hector por WhatsApp.</div>
+        <b id="crmWarnTitle" style="font-size:14px;color:#b91c1c;line-height:1.35">⛔ Este equipo no está conectado — las citas NO se guardan</b>
+        <div id="crmWarnWhy" style="flex-basis:100%;font-size:12.5px;color:#7f1d1d;margin:-2px 0 2px">Toca <b>Pegar mi link</b> y pega el link que te mandó Hector por WhatsApp.</div>
         <button class="btn sm" id="crmWarnFix" style="margin-left:auto;background:#dc2626;color:#fff;border-color:#dc2626;font-weight:800">📋 Pegar mi link</button>
       </div>
 
@@ -2314,9 +2314,38 @@ function crmMensajeFallo(crm){
 
 /* Aviso permanente mientras el equipo no esté conectado: sin esto el agente solo se entera
    cuando ya mandó la cita, y el toast se va solo a los 2 segundos. */
+/* Y el aviso dice POR QUÉ falta la clave, no nada más que falta.
+   Hector, 2026-12-06: abrió el sitio en Safari y le salió el cuadro rojo, teniendo su app
+   perfectamente conectada —sus citas del 1, 2, 3 y 4 de diciembre entraron todas directas.
+   En iPhone la app del ícono guarda sus datos APARTE de Safari: son dos cajones distintos,
+   así que la copia del navegador siempre se ve "desconectada" aunque no pase nada malo.
+   El cuadro le decía "pega el link que te mandó Hector" — a Hector. Y seguir ese consejo
+   conecta la copia equivocada: la que Safari vuelve a borrar a los 7 días.
+   El encabezado de arriba ya distinguía los tres casos (rcEstadoSinSoftphone); esto nada
+   más pone al cuadro rojo de acuerdo con él. */
 function refreshCrmWarn(){
   var w = $('crmWarn'); if(!w) return;
-  w.style.display = crmToken() ? 'none' : 'flex';
+  var sinClave = !crmToken();
+  w.style.display = sinClave ? 'flex' : 'none';
+  if (!sinClave) return;
+
+  var t = $('crmWarnTitle'), p = $('crmWarnWhy');
+  // Si por lo que sea no se puede preguntar, se asume app instalada: deja el texto de antes.
+  var enApp = (typeof corriendoComoApp === 'function') ? corriendoComoApp() : true;
+  var yaFue = (typeof seConectoAntes  === 'function') ? seConectoAntes()  : false;
+
+  if (!enApp){
+    if (t) t.textContent = '⛔ Esta es la copia del navegador — aquí las citas NO se guardan';
+    if (p) p.innerHTML = 'Tu clave vive en la <b>app del ícono</b>, no aquí: en iPhone son dos cajones '
+                       + 'distintos. Cierra esta pestaña y abre la app desde la pantalla de inicio.<br>'
+                       + 'Si no tienes el ícono, pega tu link aquí y luego toca <b>📲 Poner en pantalla de inicio</b>.';
+    return;
+  }
+  if (t) t.textContent = '⛔ Este equipo no está conectado — las citas NO se guardan';
+  if (p) p.innerHTML = yaFue
+    ? 'Este teléfono <b>borró la clave</b> (Safari lo hace a los 7 días si la app no está instalada). '
+      + 'Toca <b>Pegar mi link</b> y vuelve a pegar tu link.'
+    : 'Toca <b>Pegar mi link</b> y pega el link que te mandó Hector por WhatsApp.';
 }
 function pedirCrmToken(){
   var actual = crmToken();
