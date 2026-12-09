@@ -2228,6 +2228,16 @@ function capturarClaveDelLink(){
         try {
           state.agent = code;
           segMark('agentSeg', 'agent', code);
+          /* Y SE REPINTA EL NOMBRE.
+             Hector, 2026-12-09: abrio su link (&a=HS) y la app siguio diciendo "Treasure ·
+             Call Identifier" — penso que le habian mandado el link de ella otra vez. No era
+             eso: por dentro ya era HS, nada mas que el encabezado se habia quedado con el
+             nombre viejo, porque solo se pinta al cargar.
+             Pegar el link A MANO si repintaba (pedirCrmToken lo llama); PICARLE al link no.
+             O sea que el camino normal era justo el que mentia.
+             No es solo el nombre: pintarQuienSoy tambien decide cuales botones de agente se
+             ven (puedeVerAgente), asi que sin esto se quedaban los permisos del anterior. */
+          pintarQuienSoy();
           if (typeof buildMsg === 'function') buildMsg();
         } catch(_){}
       }
